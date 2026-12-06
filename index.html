@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eye Contact</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: #111;
+    color: #eee;
+    font-family: system-ui, sans-serif;
+    overflow: hidden;
+  }
+
+  .screen {
+    display: none;
+    position: fixed;
+    inset: 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  .screen.active { display: flex; }
+
+  button {
+    background: #222;
+    color: #eee;
+    border: 1px solid #444;
+    padding: 12px 28px;
+    font-size: 18px;
+    border-radius: 8px;
+    cursor: pointer;
+    margin: 6px;
+  }
+  button:hover:not(:disabled) { background: #333; }
+  button:disabled { opacity: 0.4; cursor: default; }
+
+  h1 { font-size: 56px; margin: 0 0 40px; letter-spacing: 2px; }
+
+  #game-top {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    right: 16px;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  #eye {
+    margin: 0;
+    padding: 0;
+    line-height: 1.1;
+    font-family: monospace;
+    white-space: pre;
+    cursor: pointer;
+    user-select: none;
+    color: #f5f5f5;
+  }
+
+  #counter { font-size: 24px; margin-top: 16px; }
+
+  #btn-rebirth {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  #settings-panel { text-align: center; }
+  #settings-panel ul { list-style: none; padding: 0; text-align: left; display: inline-block; }
+  #settings-panel li { font-size: 18px; margin: 6px 0; }
+
+  #duck {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    font-size: 36px;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  #cat {
+    position: fixed;
+    font-size: 48px;
+    cursor: pointer;
+    user-select: none;
+    z-index: 50;
+    transition: left 1s linear, top 1s linear;
+  }
+
+  .modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.8);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+  }
+  .panel {
+    background: #1b1b1b;
+    padding: 24px;
+    border-radius: 12px;
+    min-width: 340px;
+    text-align: center;
+  }
+  .shop-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    margin: 8px 0;
+    font-size: 18px;
+  }
+
+  #toast {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #333;
+    padding: 10px 20px;
+    border-radius: 8px;
+    z-index: 200;
+  }
+</style>
+</head>
+<body>
+
+<!-- Главное меню -->
+<div id="screen-menu" class="screen active">
+  <h1>Eye Contact</h1>
+  <button id="btn-play">Играть</button>
+  <button id="btn-settings">Настройки</button>
+</div>
+
+<!-- Игра -->
+<div id="screen-game" class="screen">
+  <div id="game-top">
+    <button id="btn-back-game">← Меню</button>
+    <button id="btn-shop-open">Магазин</button>
+  </div>
+  <pre id="eye"></pre>
+  <div id="counter">Кликов: 0</div>
+  <button id="btn-rebirth" hidden>Перерождение</button>
+</div>
+
+<!-- Настройки -->
+<div id="screen-settings" class="screen">
+  <div id="settings-panel">
+    <button id="btn-back-settings">← Меню</button>
+    <h2>Настройки</h2>
+    <label>Яркость<br>
+      <input type="range" id="brightness" min="30" max="150" step="1">
+    </label>
+    <h3>Ачивки</h3>
+    <ul id="ach-list"></ul>
+  </div>
+  <div id="duck" title="Нажми">🦆</div>
+</div>
+
+<!-- Магазин -->
+<div id="shop" class="modal" hidden>
+  <div class="panel">
+    <h2>Магазин скинов</h2>
+    <div id="shop-list"></div>
+    <button id="btn-shop-close">Закрыть</button>
+  </div>
+</div>
+
+<div id="cat" hidden>🐈</div>
+<div id="toast" hidden></div>
+
+<script>
+// ---------- Данные ----------
+const SAVE_KEY = 'eyeContactSave';
+const REBIRTH_AT = 100000;
+const W = 60; // ширина глаза в символах
+const H = 24; // высота глаза в символах
+
+const ACH = {
+  secret_duck: 'секретная уточка',
+  bajikuss: 'by _bajikuss_',
+  claude: 'made by claude',
+  content_plus: 'content+',
+  true_gamer: 'тру геймер',
+  serious: 'ты серьезно?'
+};
+
+const SKINS = [
+  { id: 'default', name: 'Обычная утка', price: 0, icon: '🦆' },
+  { id: 'newyear', name: 'Новогодняя утка', price: 5000, icon: '🦆🎄' },
+  { id: 'hoodie', name: 'Утка в худи', price: 15000, icon: '🦆👕' },
+  { id: 'cat', name: 'Кот вместо утки', price: 30000, icon: '🐱' },
+  { id: 'catdog', name: 'Котопес', price: 60000, icon: '🐶🐱' }
+];
+
+// ---------- Состояние ----------
+function loadState() {
+  const def = { clicks: 0, rebirths: 0, owned: ['default'], equipped: 'default', achievements: [], brightness: 100 };
+  try {
+    return { ...def, ...JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') };
+  } catch {
+    return def;
+  }
+}
+let state = loadState();
+function saveState() { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); }
+
+const $ = id => document.getElementById(id);
+
+// ---------- Экраны и утилиты ----------
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+  if (id === 'screen-game') { fitEye(); updateCounter(); }
+  if (id === 'screen-settings') renderAchievements();
+}
+
+let toastTimer;
+function toast(text) {
+  const t = $('toast');
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2500);
+}
+
+function grant(id) {
+  if (state.achievements.includes(id)) return;
+  state.achievements.push(id);
+  saveState();
+  toast('Ачивка: ' + ACH[id]);
+  renderAchievements();
+}
+
+function renderAchievements() {
+  const ul = $('ach-list');
+  ul.innerHTML = '';
+  for (const [id, name] of Object.entries(ACH)) {
+    const got = state.achievements.includes(id);
+    const li = document.createElement('li');
+    li.textContent = (got ? '✅ ' : '🔒 ') + name;
+    li.style.opacity = got ? 1 : 0.5;
+    ul.appendChild(li);
+  }
+}
+
+function applyBrightness() {
+  document.body.style.filter = `brightness(${state.brightness}%)`;
+  $('brightness').value = state.brightness;
+}
+
+// ---------- Меню и навигация ----------
+$('btn-play').addEventListener('click', () => show('screen-game'));
+$('btn-settings').addEventListener('click', () => show('screen-settings'));
+$('btn-back-game').addEventListener('click', () => show('screen-menu'));
+$('btn-back-settings').addEventListener('click', () => show('screen-menu'));
+
+$('brightness').addEventListener('input', e => {
+  state.brightness = Number(e.target.value);
+  applyBrightness();
+  saveState();
+});
+
+// ---------- Уточка ----------
+function skinIcon(id) {
+  return (SKINS.find(s => s.id === id) || SKINS[0]).icon;
+}
+function renderDuck() {
+  $('duck').textContent = skinIcon(state.equipped);
+}
+
+function quack() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  const ctx = new Ctx();
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(600, ctx.currentTime);
+  o.frequency.exponentialRampToValueAtTime(200, ctx.currentTime + 0.25);
+  g.gain.setValueAtTime(0.3, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
+  o.connect(g).connect(ctx.destination);
+  o.start();
+  o.stop(ctx.currentTime + 0.3);
+  setTimeout(() => ctx.close(), 500);
+}
+
+$('duck').addEventListener('click', () => {
+  quack();
+  toast('Кря!');
+  grant('secret_duck');
+});
+
+// ---------- Глаз (ASCII) ----------
+const eyeEl = $('eye');
+let kinds = [];          // тип каждой клетки: pupil / iris / edge / white / out
+let ox = 0, oy = 0;      // смещение зрачка (в em)
+let pupilScale = 1;
+let claudeActive = false;
+let claudeClicks = 0;
+
+function fitEye() {
+  // Глаз занимает примерно половину экрана
+  const fs = Math.min(innerWidth * 0.5 / 36, innerHeight * 0.45 / 26.4);
+  eyeEl.style.fontSize = fs + 'px';
+  render();
+}
+
+function render() {
+  const lines = [];
+  kinds = [];
+  const pr = 3.5 * pupilScale; // радиус зрачка
+  for (let y = 0; y < H; y++) {
+    let line = '';
+    const kr = [];
+    for (let x = 0; x < W; x++) {
+      // Координаты в em, чтобы круги выглядели круглыми
+      const X = (x - W / 2 + 0.5) * 0.6;
+      const Y = (y - H / 2 + 0.5) * 1.1;
+      const e = (X * X) / (17 * 17) + (Y * Y) / (12 * 12);
+      let ch = ' ', kind = 'white';
+      if (e > 1) {
+        kind = 'out';
+      } else if (e > 0.8) {
+        ch = '*'; kind = 'edge';
+      } else {
+        const d = Math.hypot(X - ox, Y - oy);
+        if (d <= pr) {
+          ch = claudeActive ? '✳' : '@';
+          kind = 'pupil';
+        } else if (d <= 7) {
+          ch = 'o'; kind = 'iris';
+        }
+      }
+      line += ch;
+      kr.push(kind);
+    }
+    lines.push(line);
+    kinds.push(kr);
+  }
+  eyeEl.textContent = lines.join('\n');
+}
+
+// Зрачок следует за курсором
+document.addEventListener('pointermove', e => {
+  if (!$('screen-game').classList.contains('active')) return;
+  const r = eyeEl.getBoundingClientRect();
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  const dx = e.clientX - cx;
+  const dy = e.clientY - cy;
+  const len = Math.hypot(dx, dy) || 1;
+  const fs = parseFloat(eyeEl.style.fontSize) || 16;
+  const dist = Math.hypot(dx, dy) / fs;
+  const mag = Math.min(dist * 0.1, 4);
+  ox = dx / len * mag;
+  oy = dy / len * mag;
+  render();
+});
+
+// Клик по глазу
+eyeEl.addEventListener('click', e => {
+  const r = eyeEl.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / (r.width / W));
+  const y = Math.floor((e.clientY - r.top) / (r.height / H));
+  const kind = kinds[y] && kinds[y][x];
+
+  // Клик по иконке Claude: 25 нажатий убирают её
+  if (kind === 'pupil' && claudeActive) {
+    claudeClicks++;
+    if (claudeClicks >= 25) {
+      claudeActive = false;
+      claudeClicks = 0;
+      toast('Иконка Claude убрана');
+    }
+  }
+
+  state.clicks++;
+
+  // Изменение зрачка с разной редкостью
+  const roll = Math.random();
+  if (roll < 0.05) {
+    pupilScale *= Math.random() < 0.5 ? 1.25 : 0.8;
+  } else if (roll < 0.25) {
+    pupilScale *= Math.random() < 0.5 ? 1.08 : 0.93;
+  }
+  pupilScale = Math.min(1.8, Math.max(0.6, pupilScale));
+
+  // Кот: 5% шанс
+  if (!catActive && Math.random() < 0.05) {
+    spawnCat();
+    grant('bajikuss');
+  }
+
+  // Claude: 0.1% шанс
+  if (!claudeActive && Math.random() < 0.001) {
+    claudeActive = true;
+    claudeClicks = 0;
+    grant('claude');
+  }
+
+  saveState();
+  render();
+  updateCounter();
+});
+
+// ---------- Кот ----------
+const catEl = $('cat');
+let catActive = false;
+let catClicks = 0;
+let catTimer = null;
+
+function moveCat() {
+  catEl.style.left = Math.random() * (innerWidth - 60) + 'px';
+  catEl.style.top = Math.random() * (innerHeight - 60) + 'px';
+}
+
+function spawnCat() {
+  catActive = true;
+  catClicks = 0;
+  catEl.hidden = false;
+  moveCat();
+  catTimer = setInterval(moveCat, 1000);
+}
+
+function removeCat() {
+  catActive = false;
+  catEl.hidden = true;
+  clearInterval(catTimer);
+}
+
+catEl.addEventListener('click', () => {
+  catClicks++;
+  if (catClicks >= 5) removeCat();
+});
+
+// ---------- Счетчик, магазин, перерождение ----------
+function updateCounter() {
+  $('counter').textContent = 'Кликов: ' + state.clicks;
+  $('btn-rebirth').hidden = state.clicks < REBIRTH_AT;
+}
+
+function skinPrice(s) {
+  return s.price * Math.pow(2, state.rebirths);
+}
+
+function openShop() {
+  $('shop').hidden = false;
+  renderShop();
+}
+
+function renderShop() {
+  const list = $('shop-list');
+  list.innerHTML = '';
+  for (const s of SKINS) {
+    const price = skinPrice(s);
+    const owned = state.owned.includes(s.id);
+    const equipped = state.equipped === s.id;
+
+    const row = document.createElement('div');
+    row.className = 'shop-row';
+
+    const label = document.createElement('span');
+    label.textContent = `${s.icon} ${s.name}` + (price > 0 ? ` — ${price} кликов` : '');
+
+    const btn = document.createElement('button');
+    if (equipped) {
+      btn.textContent = 'Надето';
+      btn.disabled = true;
+    } else if (owned) {
+      btn.textContent = 'Надеть';
+      btn.addEventListener('click', () => equipSkin(s.id));
+    } else {
+      btn.textContent = 'Купить';
+      btn.disabled = state.clicks < price;
+      btn.addEventListener('click', () => buySkin(s));
+    }
+
+    row.appendChild(label);
+    row.appendChild(btn);
+    list.appendChild(row);
+  }
+}
+
+function equipSkin(id) {
+  state.equipped = id;
+  saveState();
+  renderDuck();
+  renderShop();
+}
+
+function buySkin(s) {
+  const price = skinPrice(s);
+  if (state.clicks < price) return;
+  state.clicks -= price;
+  state.owned.push(s.id);
+  state.equipped = s.id;
+  saveState();
+  updateCounter();
+  renderDuck();
+  renderShop();
+}
+
+$('btn-shop-open').addEventListener('click', openShop);
+$('btn-shop-close').addEventListener('click', () => { $('shop').hidden = true; });
+
+$('btn-rebirth').addEventListener('click', () => {
+  if (state.clicks < REBIRTH_AT) return;
+  if (!confirm('Перерождение сбросит клики и скины, а цены в магазине вырастут в 2 раза. Продолжить?')) return;
+
+  state.clicks = 0;
+  state.rebirths++;
+  state.owned = ['default'];
+  state.equipped = 'default';
+  saveState();
+
+  if (state.rebirths >= 1) grant('content_plus');
+  if (state.rebirths >= 5) grant('true_gamer');
+  if (state.rebirths >= 10) grant('serious');
+
+  updateCounter();
+  renderDuck();
+});
+
+// ---------- Старт ----------
+window.addEventListener('resize', () => {
+  if ($('screen-game').classList.contains('active')) fitEye();
+});
+
+applyBrightness();
+renderDuck();
+fitEye();
+</script>
+</body>
+</html>
